@@ -131,9 +131,10 @@ export async function detectSystemProxy(): Promise<string | undefined> {
     return host ? "http://" + host + ":" + (port ?? "80") : undefined;
   }
   if (isWindows) {
+    const reg = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "reg.exe");
     return new Promise((resolve) => {
       execFile(
-        "reg",
+        reg,
         ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings"],
         { windowsHide: true, timeout: 5000, encoding: "utf8" },
         (error, stdout) => {

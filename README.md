@@ -24,7 +24,7 @@ Switch between Google Antigravity accounts, sign in new ones, and check each acc
 
 On first use the extension downloads the matching `agy-auth` build from the official [GitHub releases](https://github.com/fikrilal/agy-auth/releases), verifies it against the release checksums, and caches it locally. `agy-auth` is MIT-licensed.
 
-> Signing in a new account from inside Raycast currently works on Windows only. On macOS, switching and quota work, and new accounts can be added with `agy-auth login` in Terminal.
+Sign-in runs through a small Node.js helper so the same flow works on macOS and Windows. If Raycast cannot find a Node.js runtime (common on a fresh Mac), install Node.js or run `agy-auth login` in Terminal once.
 
 ## Setup
 

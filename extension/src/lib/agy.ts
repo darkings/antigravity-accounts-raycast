@@ -1,6 +1,6 @@
 import { environment, getPreferenceValues } from "@raycast/api";
-import { execFile, spawn } from "child_process";
-import { agyCachePath, detectSystemProxy, ensureAgyAuthBinary, findAgyBinary, isMac, isWindows } from "./platform";
+import { execFile, execFileSync, spawn } from "child_process";
+import { agyCachePath, detectSystemProxy, ensureAgyAuthBinary, findAgyBinary, isWindows } from "./platform";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "fs";
 import { homedir } from "os";
 import { join } from "path";
@@ -529,18 +529,60 @@ async function killStaleLoginProcesses(): Promise<void> {
   });
 }
 
-export async function startLoginHelper(alias: string): Promise<void> {
-  if (isMac) {
-    throw new AgyError(
-      "Signing in inside Raycast is Windows-only for now.",
-      "Switch and quota work on macOS; run agy-auth login in Terminal to add accounts.",
-    );
+function nodeRuntimeCandidates(): string[] {
+  const home = homedir();
+  const candidates: string[] = [];
+  if (process.execPath) candidates.push(process.execPath);
+  if (isWindows) {
+    candidates.push(join(process.env.ProgramFiles ?? "C:\\Program Files", "nodejs", "node.exe"));
+    candidates.push(join(process.env.LOCALAPPDATA ?? join(home, "AppData", "Local"), "Programs", "nodejs", "node.exe"));
+    candidates.push(join(home, "scoop", "apps", "nodejs", "current", "node.exe"));
+    candidates.push(join(home, "scoop", "apps", "nodejs-lts", "current", "node.exe"));
+  } else {
+    candidates.push("/opt/homebrew/bin/node", "/usr/local/bin/node", "/usr/bin/node");
   }
-  await killStaleLoginProcesses();
-  const helper = prepareLoginHelper();
-  if (!helper) throw new AgyError("login-helper.ps1 is missing from the extension assets.");
-  const binary = resolveAgyAuth();
-  const agy = resolveAgyBinary();
+  candidates.push("node");
+  return candidates;
+}
+
+/** A real Node runtime is required to run the cross-platform helper. */
+function resolveNodeRuntime(): string | undefined {
+  for (const candidate of nodeRuntimeCandidates()) {
+    try {
+      const version = execFileSync(candidate, ["--version"], { encoding: "utf8", timeout: 3000, windowsHide: true });
+      if (/^v\d+\./.test(version.trim())) return candidate;
+    } catch {
+      // not a node binary
+    }
+  }
+  return undefined;
+}
+
+function writeSessionError(stateDirectory: string, message: string): void {
+  writeFileSync(
+    join(stateDirectory, "session.json"),
+    JSON.stringify({ status: "error", url: "", message, updatedAt: new Date().toISOString() }),
+    "utf8",
+  );
+}
+
+function prepareNodeHelper(): string | undefined {
+  const source = environment.assetsPath ? join(environment.assetsPath, "login-helper.js") : "";
+  if (!source || !existsSync(source)) return undefined;
+  try {
+    const directory = join(environment.supportPath, "agy-auth");
+    mkdirSync(directory, { recursive: true });
+    const target = join(directory, "login-helper.js");
+    if (!existsSync(target) || statSync(target).size !== statSync(source).size) {
+      copyFileSync(source, target);
+    }
+    return target;
+  } catch {
+    return source;
+  }
+}
+
+export async function startLoginHelper(alias: string): Promise<void> {
   const stateDirectory = loginStateDirectory();
   mkdirSync(stateDirectory, { recursive: true });
   for (const name of ["session.json", "code.txt"]) {
@@ -564,6 +606,44 @@ export async function startLoginHelper(alias: string): Promise<void> {
     "utf8",
   );
 
+  const proxy = await systemProxy();
+  await ensureAgyAuth(proxy);
+  const binary = resolveAgyAuth();
+  const agy = resolveAgyBinary();
+  await killStaleLoginProcesses();
+
+  const node = resolveNodeRuntime();
+  const nodeHelper = node ? prepareNodeHelper() : undefined;
+  if (node && nodeHelper) {
+    const args = [nodeHelper, "--binary", binary, "--alias", cleanAlias, "--state-dir", stateDirectory];
+    if (agy) args.push("--agy", agy);
+    const child = spawn(node, args, {
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+      env: childEnvironment(proxy),
+    });
+    child.on("error", (error) => {
+      try {
+        writeSessionError(stateDirectory, "Could not start the login helper: " + error.message);
+      } catch {
+        // ignore
+      }
+    });
+    child.unref();
+    return;
+  }
+
+  if (!isWindows) {
+    throw new AgyError(
+      "Node.js is required to sign in on macOS.",
+      "Install Node.js (or use agy-auth login in Terminal) and try again.",
+    );
+  }
+
+  // Legacy PowerShell fallback for Windows machines without Node.js on PATH.
+  const helper = prepareLoginHelper();
+  if (!helper) throw new AgyError("login-helper.ps1 is missing from the extension assets.");
   const args = [
     "-NoProfile",
     "-ExecutionPolicy",
@@ -573,13 +653,11 @@ export async function startLoginHelper(alias: string): Promise<void> {
     "-Binary",
     binary,
     "-Alias",
-    alias.trim() || "work",
+    cleanAlias,
     "-StateDir",
     stateDirectory,
   ];
   if (agy) args.push("-Agy", agy);
-
-  const proxy = await systemProxy();
   const powershell = join(
     process.env.SystemRoot ?? "C:\\Windows",
     "System32",
@@ -587,31 +665,14 @@ export async function startLoginHelper(alias: string): Promise<void> {
     "v1.0",
     "powershell.exe",
   );
-  // detached:true makes powershell.exe bail out immediately on this machine, so
-  // the helper runs as a normal child and reports progress via session.json.
-  const child = spawn(powershell, args, {
-    stdio: "ignore",
-    windowsHide: true,
-    env: childEnvironment(proxy),
-  });
+  const child = spawn(powershell, args, { stdio: "ignore", windowsHide: true, env: childEnvironment(proxy) });
   child.on("error", (error) => {
     try {
-      writeFileSync(
-        join(stateDirectory, "session.json"),
-        JSON.stringify({
-          status: "error",
-          url: "",
-          message: "Could not start the login helper: " + error.message,
-          updatedAt: new Date().toISOString(),
-        }),
-        "utf8",
-      );
+      writeSessionError(stateDirectory, "Could not start the login helper: " + error.message);
     } catch {
       // ignore
     }
   });
-  // The launcher exits as soon as Start-Process hands off, so its exit code says
-  // nothing about the worker; the session file is the only source of truth.
   child.unref();
 }
 

@@ -481,9 +481,9 @@ function humanReset(value?: string): string {
   return "in " + days + "d" + (rest > 0 ? " " + rest + "h" : "");
 }
 
-function QuotaDetail({ account }: { account: AgyAccount }) {
+export function QuotaDetail({ account }: { account: AgyAccount }) {
   const groups = quotaGroups(account);
-  const lines = ["# " + (account.alias ? account.alias + " · " : "") + account.email, ""];
+  const lines = ["**" + (account.alias ? account.alias + " · " : "") + account.email + "**", ""];
   if (account.usage_error) lines.push("> Quota unavailable: " + account.usage_error, "");
   if (groups.length === 0) {
     lines.push("No quota groups returned. Use **Refresh Quota** once Google is reachable.");
@@ -560,7 +560,7 @@ function AddAccountForm({ onSaved }: { onSaved: () => void }) {
   );
 }
 
-function SignInForm({ onLaunched, resume = false }: { onLaunched: () => void; resume?: boolean }) {
+export function SignInForm({ onLaunched, resume = false }: { onLaunched: () => void; resume?: boolean }) {
   const { pop } = useNavigation();
   const [alias, setAlias] = useState(() => readLoginAlias() ?? "work");
   // Step 2 opens immediately: the Google page is fetched in the background and

@@ -1,5 +1,6 @@
 import { environment, getPreferenceValues } from "@raycast/api";
 import { execFile, spawn } from "child_process";
+import { agyCachePath, detectSystemProxy, ensureAgyAuthBinary, findAgyBinary, isMac, isWindows } from "./platform";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "fs";
 import { homedir } from "os";
 import { join } from "path";
@@ -62,6 +63,8 @@ function preparedBundledBinary(): string | undefined {
 export function resolveAgyAuth(): string {
   const configured = getPreferenceValues<Preferences>().agyAuthPath?.trim();
   if (configured) return configured;
+  const cached = agyCachePath();
+  if (cached && existsSync(cached)) return cached;
   const bundled = preparedBundledBinary();
   if (bundled) return bundled;
   return preferenceCandidates().find((candidate) => candidate && existsSync(candidate)) ?? "agy-auth";
@@ -86,8 +89,25 @@ function homeDirectory(): string {
 }
 
 function childEnvironment(proxy?: string): NodeJS.ProcessEnv {
-  const home = homeDirectory();
   const environment: NodeJS.ProcessEnv = { ...process.env };
+  if (!isWindows) {
+    const home = process.env.HOME?.trim() || homedir();
+    environment.HOME = home;
+    environment.TMPDIR = process.env.TMPDIR?.trim() || "/tmp";
+    const extraPaths = [join(home, ".local", "bin"), "/usr/local/bin", "/opt/homebrew/bin"];
+    const currentPath = process.env.PATH ?? "";
+    environment.PATH = [...extraPaths, currentPath].filter(Boolean).join(":");
+    const agyBinary = resolveAgyBinary();
+    if (agyBinary) environment.AGY_AUTH_AGY_PATH = agyBinary;
+    if (proxy) {
+      const url = /^https?:\/\//i.test(proxy) ? proxy : "http://" + proxy;
+      environment.HTTPS_PROXY = url;
+      environment.HTTP_PROXY = url;
+      environment.ALL_PROXY = url;
+    }
+    return environment;
+  }
+  const home = homeDirectory();
   environment.USERPROFILE = home;
   environment.APPDATA = process.env.APPDATA?.trim() || join(home, "AppData", "Roaming");
   environment.LOCALAPPDATA = process.env.LOCALAPPDATA?.trim() || join(home, "AppData", "Local");
@@ -128,20 +148,7 @@ function systemProxy(): Promise<string | undefined> {
 async function detectProxy(): Promise<string | undefined> {
   const configured = getPreferenceValues<Preferences>().proxyUrl?.trim();
   if (configured) return configured;
-  return new Promise((resolve) => {
-    execFile(
-      "reg",
-      ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings"],
-      { windowsHide: true, timeout: 5000, encoding: "utf8" },
-      (error, stdout) => {
-        if (error) return resolve(undefined);
-        const text = String(stdout ?? "");
-        if (!/ProxyEnable\s+REG_DWORD\s+0x1/i.test(text)) return resolve(undefined);
-        const match = text.match(/ProxyServer\s+REG_SZ\s+(\S+)/i);
-        resolve(match ? match[1] : undefined);
-      },
-    );
-  });
+  return detectSystemProxy();
 }
 
 function extractJson(text: string): string | undefined {
@@ -154,6 +161,7 @@ function extractJson(text: string): string | undefined {
 
 async function runAgy<T>(args: string[], timeout: number): Promise<T> {
   const proxy = await systemProxy();
+  await ensureAgyAuth(proxy);
   const environment = childEnvironment(proxy);
 
   // execFile spawns the binary directly: no cmd.exe round trip, so the common
@@ -228,6 +236,21 @@ export interface AgyUsageData {
 }
 
 /** Accounts only: skips the plan/quota network lookup so the list paints immediately. */
+/**
+ * Uses a configured or bundled binary when present; otherwise downloads the
+ * platform build once into supportPath (the Store forbids shipping all of them).
+ */
+async function ensureAgyAuth(proxy?: string): Promise<void> {
+  const current = resolveAgyAuth();
+  if (existsSync(current)) return;
+  try {
+    await ensureAgyAuthBinary(proxy);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new AgyError("Could not prepare agy-auth.", message.slice(0, 220));
+  }
+}
+
 export function listAccounts(): Promise<AgyListData> {
   return runAgy<AgyListData>(["list", "--json", "--no-usage", "--no-sync"], 15_000);
 }
@@ -340,13 +363,7 @@ function resolveAgyBinary(): string | undefined {
   if (configured) return configured;
   const fromEnvironment = process.env.AGY_AUTH_AGY_PATH?.trim();
   if (fromEnvironment) return fromEnvironment;
-  const home = homeDirectory();
-  const candidates = [
-    join(home, "scoop", "apps", "antigravity-cli", "current", "antigravity-cli.exe"),
-    join(home, "scoop", "shims", "agy.exe"),
-    join(process.env.LOCALAPPDATA ?? join(home, "AppData", "Local"), "Programs", "Antigravity", "agy.exe"),
-  ];
-  return candidates.find((candidate) => existsSync(candidate));
+  return findAgyBinary();
 }
 
 export interface LoginSession {
@@ -488,6 +505,7 @@ function prepareLoginHelper(): string | undefined {
  * one page and one PKCE session are ever alive.
  */
 async function killStaleLoginProcesses(): Promise<void> {
+  if (!isWindows) return;
   const powershell = join(
     process.env.SystemRoot ?? "C:\\Windows",
     "System32",
@@ -512,6 +530,12 @@ async function killStaleLoginProcesses(): Promise<void> {
 }
 
 export async function startLoginHelper(alias: string): Promise<void> {
+  if (isMac) {
+    throw new AgyError(
+      "Signing in inside Raycast is Windows-only for now.",
+      "Switch and quota work on macOS; run agy-auth login in Terminal to add accounts.",
+    );
+  }
   await killStaleLoginProcesses();
   const helper = prepareLoginHelper();
   if (!helper) throw new AgyError("login-helper.ps1 is missing from the extension assets.");

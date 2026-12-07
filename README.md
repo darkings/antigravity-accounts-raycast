@@ -18,11 +18,13 @@ Switch between Google Antigravity accounts, sign in new ones, and check each acc
 
 ## Requirements
 
-- Windows 10/11 with Raycast for Windows.
+- Raycast on macOS or Windows.
 - Antigravity Desktop or the `antigravity-cli` installed.
 - A working proxy if Google is not directly reachable from your network (set it in the extension preferences).
 
-The bundled `agy-auth` binary handles account storage and switching. It is MIT-licensed and its source is available at [fikrilal/agy-auth](https://github.com/fikrilal/agy-auth).
+On first use the extension downloads the matching `agy-auth` build from the official [GitHub releases](https://github.com/fikrilal/agy-auth/releases), verifies it against the release checksums, and caches it locally. `agy-auth` is MIT-licensed.
+
+> Signing in a new account from inside Raycast currently works on Windows only. On macOS, switching and quota work, and new accounts can be added with `agy-auth login` in Terminal.
 
 ## Setup
 

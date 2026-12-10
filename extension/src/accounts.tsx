@@ -204,7 +204,8 @@ async function loadUsage(): Promise<UsageResult> {
     const fresh = await refreshUsage();
     // Never substitute cached numbers for a failed account: stale quota must not
     // be shown as if it had just been checked.
-    return { accounts: fresh, at: Date.now() };
+    const hasNumbers = fresh.some((entry) => (entry.groups ?? []).length > 0);
+    return { accounts: fresh, at: Date.now(), failed: !hasNumbers };
   } catch {
     return { accounts: cached?.accounts ?? [], at: cached?.at, failed: true };
   }

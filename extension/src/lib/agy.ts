@@ -1,7 +1,21 @@
 import { environment, getPreferenceValues } from "@raycast/api";
 import { execFile, execFileSync, spawn } from "child_process";
-import { agyCachePath, detectSystemProxy, ensureAgyAuthBinary, findAgyBinary, isWindows } from "./platform";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "fs";
+import {
+  agyCachePath,
+  detectSystemProxy,
+  ensureAgyAuthBinary,
+  findAgyBinary,
+  isWindows,
+} from "./platform";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "fs";
 import { homedir } from "os";
 import { join } from "path";
 
@@ -35,7 +49,9 @@ function preferenceCandidates(): string[] {
   const appData = process.env.APPDATA ?? "";
   const profile = process.env.USERPROFILE ?? "";
   candidates.push(join(appData, "npm", "agy-auth.cmd"));
-  candidates.push(join(profile, "scoop", "apps", "nodejs", "current", "bin", "agy-auth.cmd"));
+  candidates.push(
+    join(profile, "scoop", "apps", "nodejs", "current", "bin", "agy-auth.cmd"),
+  );
   return candidates;
 }
 
@@ -45,12 +61,17 @@ function preferenceCandidates(): string[] {
  * registry in %APPDATA%. Copy it next to Raycast's support files first.
  */
 function preparedBundledBinary(): string | undefined {
-  const source = environment.assetsPath ? join(environment.assetsPath, "agy-auth", "agy-auth.exe") : "";
+  const source = environment.assetsPath
+    ? join(environment.assetsPath, "agy-auth", "agy-auth.exe")
+    : "";
   if (!source || !existsSync(source)) return undefined;
   try {
     const directory = join(environment.supportPath, "agy-auth");
     const target = join(directory, "agy-auth.exe");
-    if (!existsSync(target) || statSync(target).size !== statSync(source).size) {
+    if (
+      !existsSync(target) ||
+      statSync(target).size !== statSync(source).size
+    ) {
       mkdirSync(directory, { recursive: true });
       copyFileSync(source, target);
     }
@@ -67,7 +88,11 @@ export function resolveAgyAuth(): string {
   if (cached && existsSync(cached)) return cached;
   const bundled = preparedBundledBinary();
   if (bundled) return bundled;
-  return preferenceCandidates().find((candidate) => candidate && existsSync(candidate)) ?? "agy-auth";
+  return (
+    preferenceCandidates().find(
+      (candidate) => candidate && existsSync(candidate),
+    ) ?? "agy-auth"
+  );
 }
 
 /**
@@ -94,7 +119,11 @@ function childEnvironment(proxy?: string): NodeJS.ProcessEnv {
     const home = process.env.HOME?.trim() || homedir();
     environment.HOME = home;
     environment.TMPDIR = process.env.TMPDIR?.trim() || "/tmp";
-    const extraPaths = [join(home, ".local", "bin"), "/usr/local/bin", "/opt/homebrew/bin"];
+    const extraPaths = [
+      join(home, ".local", "bin"),
+      "/usr/local/bin",
+      "/opt/homebrew/bin",
+    ];
     const currentPath = process.env.PATH ?? "";
     environment.PATH = [...extraPaths, currentPath].filter(Boolean).join(":");
     const agyBinary = resolveAgyBinary();
@@ -109,9 +138,12 @@ function childEnvironment(proxy?: string): NodeJS.ProcessEnv {
   }
   const home = homeDirectory();
   environment.USERPROFILE = home;
-  environment.APPDATA = process.env.APPDATA?.trim() || join(home, "AppData", "Roaming");
-  environment.LOCALAPPDATA = process.env.LOCALAPPDATA?.trim() || join(home, "AppData", "Local");
-  environment.TEMP = process.env.TEMP?.trim() || join(environment.LOCALAPPDATA, "Temp");
+  environment.APPDATA =
+    process.env.APPDATA?.trim() || join(home, "AppData", "Roaming");
+  environment.LOCALAPPDATA =
+    process.env.LOCALAPPDATA?.trim() || join(home, "AppData", "Local");
+  environment.TEMP =
+    process.env.TEMP?.trim() || join(environment.LOCALAPPDATA, "Temp");
   environment.TMP = process.env.TMP?.trim() || environment.TEMP;
   const systemRoot = process.env.SystemRoot ?? "C:\\Windows";
   const extraPaths = [
@@ -170,11 +202,22 @@ async function runAgy<T>(args: string[], timeout: number): Promise<T> {
     execFile(
       resolveAgyAuth(),
       args,
-      { windowsHide: true, timeout, env: environment, maxBuffer: 16 * 1024 * 1024, encoding: "utf8" },
+      {
+        windowsHide: true,
+        timeout,
+        env: environment,
+        maxBuffer: 16 * 1024 * 1024,
+        encoding: "utf8",
+      },
       (error, stdout, stderr) => {
         const text = String(stdout ?? "");
         if (error && !extractJson(text)) {
-          reject(new AgyError("agy-auth failed.", (String(stderr ?? "") || error.message).slice(0, 300)));
+          reject(
+            new AgyError(
+              "agy-auth failed.",
+              (String(stderr ?? "") || error.message).slice(0, 300),
+            ),
+          );
           return;
         }
         resolve(text);
@@ -183,14 +226,19 @@ async function runAgy<T>(args: string[], timeout: number): Promise<T> {
   });
 
   const json = extractJson(payload);
-  if (!json) throw new AgyError("agy-auth returned no JSON.", payload.slice(0, 300));
+  if (!json)
+    throw new AgyError("agy-auth returned no JSON.", payload.slice(0, 300));
   let parsed: { error?: { message?: string; hint?: string }; data?: T };
   try {
     parsed = JSON.parse(json);
   } catch {
     throw new AgyError("Could not parse agy-auth output.", json.slice(0, 300));
   }
-  if (parsed.error) throw new AgyError(parsed.error.message ?? "agy-auth reported an error.", parsed.error.hint ?? "");
+  if (parsed.error)
+    throw new AgyError(
+      parsed.error.message ?? "agy-auth reported an error.",
+      parsed.error.hint ?? "",
+    );
   if (!parsed.data) throw new AgyError("agy-auth returned no data.");
   return parsed.data;
 }
@@ -252,7 +300,10 @@ async function ensureAgyAuth(proxy?: string): Promise<void> {
 }
 
 export function listAccounts(): Promise<AgyListData> {
-  return runAgy<AgyListData>(["list", "--json", "--no-usage", "--no-sync"], 15_000);
+  return runAgy<AgyListData>(
+    ["list", "--json", "--no-usage", "--no-sync"],
+    15_000,
+  );
 }
 
 export function listUsage(): Promise<AgyUsageData> {
@@ -272,7 +323,9 @@ function usageCachePath(): string {
 
 export function readUsageCache(): UsageCache | undefined {
   try {
-    const parsed = JSON.parse(readFileSync(usageCachePath(), "utf8")) as UsageCache;
+    const parsed = JSON.parse(
+      readFileSync(usageCachePath(), "utf8"),
+    ) as UsageCache;
     if (!Array.isArray(parsed.accounts)) return undefined;
     return parsed;
   } catch {
@@ -283,7 +336,11 @@ export function readUsageCache(): UsageCache | undefined {
 function writeUsageCache(accounts: AgyAccount[]): void {
   try {
     mkdirSync(environment.supportPath, { recursive: true });
-    writeFileSync(usageCachePath(), JSON.stringify({ at: Date.now(), accounts } satisfies UsageCache), "utf8");
+    writeFileSync(
+      usageCachePath(),
+      JSON.stringify({ at: Date.now(), accounts } satisfies UsageCache),
+      "utf8",
+    );
   } catch {
     // Cache is best effort.
   }
@@ -296,7 +353,11 @@ function writeUsageCache(accounts: AgyAccount[]): void {
 /** Diagnostic breadcrumb: proves what the extension host actually saw. */
 function recordUsageDebug(payload: Record<string, unknown>): void {
   try {
-    writeFileSync(join(environment.supportPath, "usage-debug.json"), JSON.stringify(payload, null, 2), "utf8");
+    writeFileSync(
+      join(environment.supportPath, "usage-debug.json"),
+      JSON.stringify(payload, null, 2),
+      "utf8",
+    );
   } catch {
     // best effort
   }
@@ -312,13 +373,16 @@ export async function refreshUsage(): Promise<AgyAccount[]> {
       const data = await listUsage();
       const accounts = data.accounts ?? [];
       // A failed account keeps its error instead of silently reusing old numbers.
-      if (accounts.some((account) => (account.groups ?? []).length > 0)) writeUsageCache(accounts);
+      if (accounts.some((account) => (account.groups ?? []).length > 0))
+        writeUsageCache(accounts);
       recordUsageDebug({
         at: new Date().toISOString(),
         attempt,
         elapsedMs: Date.now() - startedAt,
         accounts: accounts.length,
-        withGroups: accounts.filter((account) => (account.groups ?? []).length > 0).length,
+        withGroups: accounts.filter(
+          (account) => (account.groups ?? []).length > 0,
+        ).length,
         binary: resolveAgyAuth(),
         agyPath: childEnvironment().AGY_AUTH_AGY_PATH ?? null,
       });
@@ -337,16 +401,23 @@ export async function refreshUsage(): Promise<AgyAccount[]> {
       await new Promise((resolve) => setTimeout(resolve, 400));
     }
   }
-  throw lastError instanceof Error ? lastError : new AgyError("Could not read quota.");
+  throw lastError instanceof Error
+    ? lastError
+    : new AgyError("Could not read quota.");
 }
 
-export function switchAccount(query: string, relaunch = true): Promise<{ account?: AgyAccount }> {
+export function switchAccount(
+  query: string,
+  relaunch = true,
+): Promise<{ account?: AgyAccount }> {
   const args = ["switch", query, "--target", "all", "--json"];
   if (relaunch) args.push("--relaunch");
   return runAgy<{ account?: AgyAccount }>(args, 90_000);
 }
 
-export function addCurrentAccount(alias?: string): Promise<{ account?: AgyAccount }> {
+export function addCurrentAccount(
+  alias?: string,
+): Promise<{ account?: AgyAccount }> {
   const args = ["add", "--json"];
   if (alias?.trim()) args.push("--alias", alias.trim());
   return runAgy<{ account?: AgyAccount }>(args, 30_000);
@@ -370,7 +441,10 @@ export interface LoginSession {
  * Starts agy-auth login without a terminal: it prints the Google URL, we show
  * it in Raycast, and the code the user pastes is written back to its stdin.
  */
-export async function startLogin(alias: string, onUrl: (url: string) => void): Promise<LoginSession> {
+export async function startLogin(
+  alias: string,
+  onUrl: (url: string) => void,
+): Promise<LoginSession> {
   const binary = resolveAgyAuth();
   const args = ["login", "--alias", alias.trim() || "work", "--no-browser"];
   const agy = resolveAgyBinary();
@@ -474,7 +548,9 @@ export function loginStateDirectory(): string {
 }
 
 function prepareLoginHelper(): string | undefined {
-  const source = environment.assetsPath ? join(environment.assetsPath, "login-helper.ps1") : "";
+  const source = environment.assetsPath
+    ? join(environment.assetsPath, "login-helper.ps1")
+    : "";
   if (!source || !existsSync(source)) return undefined;
   try {
     const directory = join(environment.supportPath, "agy-auth");
@@ -496,12 +572,33 @@ function nodeRuntimeCandidates(): string[] {
   const candidates: string[] = [];
   if (process.execPath) candidates.push(process.execPath);
   if (isWindows) {
-    candidates.push(join(process.env.ProgramFiles ?? "C:\\Program Files", "nodejs", "node.exe"));
-    candidates.push(join(process.env.LOCALAPPDATA ?? join(home, "AppData", "Local"), "Programs", "nodejs", "node.exe"));
-    candidates.push(join(home, "scoop", "apps", "nodejs", "current", "node.exe"));
-    candidates.push(join(home, "scoop", "apps", "nodejs-lts", "current", "node.exe"));
+    candidates.push(
+      join(
+        process.env.ProgramFiles ?? "C:\\Program Files",
+        "nodejs",
+        "node.exe",
+      ),
+    );
+    candidates.push(
+      join(
+        process.env.LOCALAPPDATA ?? join(home, "AppData", "Local"),
+        "Programs",
+        "nodejs",
+        "node.exe",
+      ),
+    );
+    candidates.push(
+      join(home, "scoop", "apps", "nodejs", "current", "node.exe"),
+    );
+    candidates.push(
+      join(home, "scoop", "apps", "nodejs-lts", "current", "node.exe"),
+    );
   } else {
-    candidates.push("/opt/homebrew/bin/node", "/usr/local/bin/node", "/usr/bin/node");
+    candidates.push(
+      "/opt/homebrew/bin/node",
+      "/usr/local/bin/node",
+      "/usr/bin/node",
+    );
   }
   candidates.push("node");
   return candidates;
@@ -511,7 +608,11 @@ function nodeRuntimeCandidates(): string[] {
 function resolveNodeRuntime(): string | undefined {
   for (const candidate of nodeRuntimeCandidates()) {
     try {
-      const version = execFileSync(candidate, ["--version"], { encoding: "utf8", timeout: 3000, windowsHide: true });
+      const version = execFileSync(candidate, ["--version"], {
+        encoding: "utf8",
+        timeout: 3000,
+        windowsHide: true,
+      });
       if (/^v\d+\./.test(version.trim())) return candidate;
     } catch {
       // not a node binary
@@ -523,13 +624,20 @@ function resolveNodeRuntime(): string | undefined {
 function writeSessionError(stateDirectory: string, message: string): void {
   writeFileSync(
     join(stateDirectory, "session.json"),
-    JSON.stringify({ status: "error", url: "", message, updatedAt: new Date().toISOString() }),
+    JSON.stringify({
+      status: "error",
+      url: "",
+      message,
+      updatedAt: new Date().toISOString(),
+    }),
     "utf8",
   );
 }
 
 function prepareNodeHelper(): string | undefined {
-  const source = environment.assetsPath ? join(environment.assetsPath, "login-helper.js") : "";
+  const source = environment.assetsPath
+    ? join(environment.assetsPath, "login-helper.js")
+    : "";
   if (!source || !existsSync(source)) return undefined;
   try {
     const directory = join(environment.supportPath, "agy-auth");
@@ -574,7 +682,15 @@ export async function startLoginHelper(alias: string): Promise<void> {
   const node = resolveNodeRuntime();
   const nodeHelper = node ? prepareNodeHelper() : undefined;
   if (node && nodeHelper) {
-    const args = [nodeHelper, "--binary", binary, "--alias", cleanAlias, "--state-dir", stateDirectory];
+    const args = [
+      nodeHelper,
+      "--binary",
+      binary,
+      "--alias",
+      cleanAlias,
+      "--state-dir",
+      stateDirectory,
+    ];
     if (agy) args.push("--agy", agy);
     const child = spawn(node, args, {
       detached: true,
@@ -584,7 +700,10 @@ export async function startLoginHelper(alias: string): Promise<void> {
     });
     child.on("error", (error) => {
       try {
-        writeSessionError(stateDirectory, "Could not start the login helper: " + error.message);
+        writeSessionError(
+          stateDirectory,
+          "Could not start the login helper: " + error.message,
+        );
       } catch {
         // ignore
       }
@@ -602,7 +721,10 @@ export async function startLoginHelper(alias: string): Promise<void> {
 
   // Legacy PowerShell fallback for Windows machines without Node.js on PATH.
   const helper = prepareLoginHelper();
-  if (!helper) throw new AgyError("login-helper.ps1 is missing from the extension assets.");
+  if (!helper)
+    throw new AgyError(
+      "login-helper.ps1 is missing from the extension assets.",
+    );
   const args = [
     "-NoProfile",
     "-ExecutionPolicy",
@@ -624,10 +746,17 @@ export async function startLoginHelper(alias: string): Promise<void> {
     "v1.0",
     "powershell.exe",
   );
-  const child = spawn(powershell, args, { stdio: "ignore", windowsHide: true, env: childEnvironment(proxy) });
+  const child = spawn(powershell, args, {
+    stdio: "ignore",
+    windowsHide: true,
+    env: childEnvironment(proxy),
+  });
   child.on("error", (error) => {
     try {
-      writeSessionError(stateDirectory, "Could not start the login helper: " + error.message);
+      writeSessionError(
+        stateDirectory,
+        "Could not start the login helper: " + error.message,
+      );
     } catch {
       // ignore
     }
@@ -637,7 +766,10 @@ export async function startLoginHelper(alias: string): Promise<void> {
 
 export function readLoginState(): LoginState | undefined {
   try {
-    const text = readFileSync(join(loginStateDirectory(), "session.json"), "utf8");
+    const text = readFileSync(
+      join(loginStateDirectory(), "session.json"),
+      "utf8",
+    );
     return JSON.parse(text) as LoginState;
   } catch {
     return undefined;
@@ -646,7 +778,10 @@ export function readLoginState(): LoginState | undefined {
 
 export function readLoginAlias(): string | undefined {
   try {
-    const text = readFileSync(join(loginStateDirectory(), "alias.txt"), "utf8").trim();
+    const text = readFileSync(
+      join(loginStateDirectory(), "alias.txt"),
+      "utf8",
+    ).trim();
     return text || undefined;
   } catch {
     return undefined;
@@ -663,7 +798,12 @@ export function cancelLogin(): void {
   try {
     writeFileSync(
       join(directory, "session.json"),
-      JSON.stringify({ status: "error", url: "", message: "cancelled", updatedAt: new Date().toISOString() }),
+      JSON.stringify({
+        status: "error",
+        url: "",
+        message: "cancelled",
+        updatedAt: new Date().toISOString(),
+      }),
       "utf8",
     );
   } catch {
@@ -682,17 +822,25 @@ export function quotaFor(account: AgyAccount, usage: AgyAccount[]): AgyAccount {
 }
 
 export function describeQuota(account: AgyAccount): string {
-  if (account.usage_error) return "quota unavailable (" + account.usage_error + ")";
+  if (account.usage_error)
+    return "quota unavailable (" + account.usage_error + ")";
   const groups = account.groups ?? [];
   if (groups.length === 0) return "quota not loaded";
   return groups
     .map((group) => {
       const buckets = group.buckets ?? [];
-      const fiveHour = buckets.find((bucket) => bucket.window === "5h" || /5h/i.test(bucket.id ?? ""));
-      const weekly = buckets.find((bucket) => bucket.window === "weekly" || /weekly/i.test(bucket.id ?? ""));
+      const fiveHour = buckets.find(
+        (bucket) => bucket.window === "5h" || /5h/i.test(bucket.id ?? ""),
+      );
+      const weekly = buckets.find(
+        (bucket) =>
+          bucket.window === "weekly" || /weekly/i.test(bucket.id ?? ""),
+      );
       const parts: string[] = [];
-      if (typeof fiveHour?.remaining_percent === "number") parts.push("5h " + fiveHour.remaining_percent + "%");
-      if (typeof weekly?.remaining_percent === "number") parts.push("wk " + weekly.remaining_percent + "%");
+      if (typeof fiveHour?.remaining_percent === "number")
+        parts.push("5h " + fiveHour.remaining_percent + "%");
+      if (typeof weekly?.remaining_percent === "number")
+        parts.push("wk " + weekly.remaining_percent + "%");
       const name = group.name ?? group.label ?? group.title ?? "quota";
       return name + (parts.length > 0 ? " " + parts.join(" / ") : "");
     })

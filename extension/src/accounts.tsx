@@ -66,7 +66,9 @@ function summarizeLoginOutput(output: string): string {
   const meaningful = lines.filter(
     (line) =>
       !line.startsWith("https://") &&
-      !/accounts\.google\.com|oauth-callback|Open this URL|After approving|paste the authorization code/i.test(line),
+      !/accounts\.google\.com|oauth-callback|Open this URL|After approving|paste the authorization code/i.test(
+        line,
+      ),
   );
   if (meaningful.length === 0) {
     return "The authorization code was rejected. Codes are single-use and expire within minutes — start over and paste a fresh one.";
@@ -121,9 +123,14 @@ function primaryGroup(account: AgyAccount): AgyQuotaGroup | undefined {
   return groups.find((group) => /gemini/i.test(group.name ?? "")) ?? groups[0];
 }
 
-function windowUsage(account: AgyAccount, window: "5h" | "7d"): WindowUsage | undefined {
+function windowUsage(
+  account: AgyAccount,
+  window: "5h" | "7d",
+): WindowUsage | undefined {
   let best: WindowUsage | undefined;
-  for (const group of [primaryGroup(account)].filter(Boolean) as AgyQuotaGroup[]) {
+  for (const group of [primaryGroup(account)].filter(
+    Boolean,
+  ) as AgyQuotaGroup[]) {
     for (const bucket of group.buckets ?? []) {
       const isMatch =
         window === "5h"
@@ -174,16 +181,27 @@ function quotaAccessories(account: AgyAccount): AccessoryLike[] {
   if (five) {
     out.push({
       icon: { source: ringSource(five.percent) },
-      text: { value: "5h " + formatPercent(five), color: quotaColor(five.percent) },
+      text: {
+        value: "5h " + formatPercent(five),
+        color: quotaColor(five.percent),
+      },
     });
   }
   if (weekly) {
     out.push({
       icon: { source: ringSource(weekly.percent) },
-      text: { value: "7d " + formatPercent(weekly), color: quotaColor(weekly.percent) },
+      text: {
+        value: "7d " + formatPercent(weekly),
+        color: quotaColor(weekly.percent),
+      },
     });
     if (weekly.reset) {
-      out.push({ text: { value: "resets " + humanReset(weekly.reset), color: Color.SecondaryText } });
+      out.push({
+        text: {
+          value: "resets " + humanReset(weekly.reset),
+          color: Color.SecondaryText,
+        },
+      });
     }
   }
   return out;
@@ -215,19 +233,31 @@ export default function AntigravitySwitch() {
   const { push } = useNavigation();
   // Two independent reads: the account list skips the network, quota catches up
   // in the background and is served from cache on the next open.
-  const { data: listData, isLoading, revalidate: revalidateAccounts } = usePromise(loadAccounts, []);
+  const {
+    data: listData,
+    isLoading,
+    revalidate: revalidateAccounts,
+  } = usePromise(loadAccounts, []);
   // Quota starts from the cache written by the previous run, so the numbers are
   // on screen in the first frame even when Google is slow to answer.
-  const [usage, setUsage] = useState<AgyAccount[]>(() => readUsageCache()?.accounts ?? []);
+  const [usage, setUsage] = useState<AgyAccount[]>(
+    () => readUsageCache()?.accounts ?? [],
+  );
   const [refreshing, setRefreshing] = useState(false);
   const [updatedAt, setUpdatedAt] = useState<string>("");
-  const [login, setLogin] = useState<LoginState | undefined>(() => readLoginState());
+  const [login, setLogin] = useState<LoginState | undefined>(() =>
+    readLoginState(),
+  );
 
   const loginActive =
-    login !== undefined && (login.status === "starting" || login.status === "waiting" || login.status === "verifying");
+    login !== undefined &&
+    (login.status === "starting" ||
+      login.status === "waiting" ||
+      login.status === "verifying");
   // "waiting" is excluded on purpose: the Actions row already offers the code
   // entry, so a second "waiting for code" row would be pure duplication.
-  const loginBusy = login?.status === "starting" || login?.status === "verifying";
+  const loginBusy =
+    login?.status === "starting" || login?.status === "verifying";
 
   useEffect(() => {
     const timer = setInterval(() => setLogin(readLoginState()), 800);
@@ -238,16 +268,26 @@ export default function AntigravitySwitch() {
 
   const reloadUsage = useCallback(async () => {
     setRefreshing(true);
-    const toast = await showToast({ style: Toast.Style.Animated, title: "Refreshing quota…" });
+    const toast = await showToast({
+      style: Toast.Style.Animated,
+      title: "Refreshing quota…",
+    });
     try {
       const result = await loadUsage();
       setUsage(result.accounts);
       setUpdatedAt(
-        result.failed ? "offline" : new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        result.failed
+          ? "offline"
+          : new Date().toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
       );
       toast.style = result.failed ? Toast.Style.Failure : Toast.Style.Success;
       toast.title = result.failed ? "Quota offline" : "Quota updated";
-      toast.message = result.failed ? "Google was not reachable through the proxy." : undefined;
+      toast.message = result.failed
+        ? "Google was not reachable through the proxy."
+        : undefined;
     } finally {
       setRefreshing(false);
     }
@@ -282,7 +322,10 @@ export default function AntigravitySwitch() {
       title: "Switch to " + accountLabel(account) + "?",
       message:
         "The CLI credential and the Desktop profile are swapped, then Antigravity restarts with the new account.",
-      primaryAction: { title: "Switch and Restart", style: Alert.ActionStyle.Destructive },
+      primaryAction: {
+        title: "Switch and Restart",
+        style: Alert.ActionStyle.Destructive,
+      },
     });
     if (!confirmed) return;
 
@@ -293,7 +336,9 @@ export default function AntigravitySwitch() {
   }
 
   const quotaNote =
-    accounts.length > 0 && usage.length > 0 && usage.every((entry) => entry.usage_error === "network")
+    accounts.length > 0 &&
+    usage.length > 0 &&
+    usage.every((entry) => entry.usage_error === "network")
       ? "Quota needs Google reachability; set a working proxy in the extension preferences."
       : undefined;
 
@@ -307,7 +352,11 @@ export default function AntigravitySwitch() {
         title="Accounts"
         subtitle={
           quotaNote ??
-          (accounts.length > 0 ? accounts.length + " saved" + (updatedAt ? " · updated " + updatedAt : "") : undefined)
+          (accounts.length > 0
+            ? accounts.length +
+              " saved" +
+              (updatedAt ? " · updated " + updatedAt : "")
+            : undefined)
         }
       >
         {listData?.failure ? (
@@ -317,7 +366,11 @@ export default function AntigravitySwitch() {
             subtitle={listData.failure}
             actions={
               <ActionPanel>
-                <Action title="Retry" icon={Icon.ArrowClockwise} onAction={revalidate} />
+                <Action
+                  title="Retry"
+                  icon={Icon.ArrowClockwise}
+                  onAction={revalidate}
+                />
               </ActionPanel>
             }
           />
@@ -340,7 +393,11 @@ export default function AntigravitySwitch() {
                     push(
                       <SignInForm
                         onLaunched={() => {
-                          showToast({ style: Toast.Style.Success, title: "Signed in", message: "Account stored" });
+                          showToast({
+                            style: Toast.Style.Success,
+                            title: "Signed in",
+                            message: "Account stored",
+                          });
                           revalidate();
                         }}
                       />,
@@ -354,7 +411,9 @@ export default function AntigravitySwitch() {
         {[...accounts]
           .sort((left, right) => Number(right.active) - Number(left.active))
           .map((account) => {
-            const merged = usage.find((entry: AgyAccount) => entry.id === account.id) ?? account;
+            const merged =
+              usage.find((entry: AgyAccount) => entry.id === account.id) ??
+              account;
             const quota = quotaAccessories(merged);
             return (
               <List.Item
@@ -363,17 +422,30 @@ export default function AntigravitySwitch() {
                 title={account.alias || account.email}
                 subtitle={account.alias ? account.email : undefined}
                 accessories={[
-                  ...(account.active ? [{ tag: { value: "Active", color: Color.Green } }] : []),
+                  ...(account.active
+                    ? [{ tag: { value: "Active", color: Color.Green } }]
+                    : []),
                   ...quota,
                   ...(quota.length === 0 && merged.usage_error
-                    ? [{ text: { value: "quota unavailable", color: Color.Orange } }]
+                    ? [
+                        {
+                          text: {
+                            value: "quota unavailable",
+                            color: Color.Orange,
+                          },
+                        },
+                      ]
                     : []),
                 ]}
                 keywords={[account.email, account.alias ?? "", account.id]}
                 actions={
                   <ActionPanel>
                     <Action
-                      title={account.active ? "Already Active" : "Switch to " + accountLabel(account)}
+                      title={
+                        account.active
+                          ? "Already Active"
+                          : "Switch to " + accountLabel(account)
+                      }
                       icon={Icon.Switch}
                       onAction={() => switchTo(account)}
                     />
@@ -382,8 +454,15 @@ export default function AntigravitySwitch() {
                       icon={Icon.Gauge}
                       onAction={() => push(<QuotaDetail account={merged} />)}
                     />
-                    <Action title="Refresh Quota" icon={Icon.ArrowClockwise} onAction={() => void reloadUsage()} />
-                    <Action.CopyToClipboard title="Copy Email" content={account.email} />
+                    <Action
+                      title="Refresh Quota"
+                      icon={Icon.ArrowClockwise}
+                      onAction={() => void reloadUsage()}
+                    />
+                    <Action.CopyToClipboard
+                      title="Copy Email"
+                      content={account.email}
+                    />
                     <Action
                       title="Refresh"
                       icon={Icon.ArrowClockwise}
@@ -414,24 +493,38 @@ export default function AntigravitySwitch() {
         />
         <List.Item
           icon={Icon.LockUnlocked}
-          title={loginActive ? "Enter Authorization Code" : "Sign In Another Account"}
+          title={
+            loginActive ? "Enter Authorization Code" : "Sign In Another Account"
+          }
           subtitle={
             loginActive
               ? "A sign-in is already open · continue with the code"
               : "Google sign-in inside Raycast · no terminal"
           }
-          accessories={loginActive ? [{ tag: { value: "in progress", color: Color.Blue } }] : undefined}
+          accessories={
+            loginActive
+              ? [{ tag: { value: "in progress", color: Color.Blue } }]
+              : undefined
+          }
           actions={
             <ActionPanel>
               <Action
-                title={loginActive ? "Enter Authorization Code" : "Sign in Another Account"}
+                title={
+                  loginActive
+                    ? "Enter Authorization Code"
+                    : "Sign in Another Account"
+                }
                 icon={Icon.LockUnlocked}
                 onAction={() =>
                   push(
                     <SignInForm
                       resume={loginActive}
                       onLaunched={() => {
-                        showToast({ style: Toast.Style.Success, title: "Signed in", message: "Account stored" });
+                        showToast({
+                          style: Toast.Style.Success,
+                          title: "Signed in",
+                          message: "Account stored",
+                        });
                         revalidate();
                       }}
                     />,
@@ -439,7 +532,11 @@ export default function AntigravitySwitch() {
                 }
               />
               {loginActive && login?.url ? (
-                <Action title="Open Google Page Again" icon={Icon.Globe} onAction={() => open(login.url)} />
+                <Action
+                  title="Open Google Page Again"
+                  icon={Icon.Globe}
+                  onAction={() => open(login.url)}
+                />
               ) : null}
             </ActionPanel>
           }
@@ -487,22 +584,37 @@ function humanReset(value?: string): string {
 
 export function QuotaDetail({ account }: { account: AgyAccount }) {
   const groups = quotaGroups(account);
-  const lines = ["**" + (account.alias ? account.alias + " · " : "") + account.email + "**", ""];
-  if (account.usage_error) lines.push("> Quota unavailable: " + account.usage_error, "");
+  const lines = [
+    "**" + (account.alias ? account.alias + " · " : "") + account.email + "**",
+    "",
+  ];
+  if (account.usage_error)
+    lines.push("> Quota unavailable: " + account.usage_error, "");
   if (groups.length === 0) {
-    lines.push("No quota groups returned. Use **Refresh Quota** once Google is reachable.");
+    lines.push(
+      "No quota groups returned. Use **Refresh Quota** once Google is reachable.",
+    );
   } else {
     for (const group of groups) {
       const buckets =
         (group.buckets as
-          { window?: string; name?: string; remaining_percent?: number; reset_time?: string }[] | undefined) ?? [];
+          | {
+              window?: string;
+              name?: string;
+              remaining_percent?: number;
+              reset_time?: string;
+            }[]
+          | undefined) ?? [];
       lines.push("### " + groupName(group), "");
       if (buckets.length === 0) {
         lines.push("_No data._", "");
         continue;
       }
       for (const bucket of buckets) {
-        const percent = typeof bucket.remaining_percent === "number" ? bucket.remaining_percent : 0;
+        const percent =
+          typeof bucket.remaining_percent === "number"
+            ? bucket.remaining_percent
+            : 0;
         const label =
           bucket.window === "5h"
             ? "5-hour window"
@@ -510,7 +622,15 @@ export function QuotaDetail({ account }: { account: AgyAccount }) {
               ? "7-day window"
               : (bucket.window ?? bucket.name ?? "limit");
         lines.push(
-          "**" + label + "** · " + percent + "%  " + quotaBar(percent) + "  _" + humanReset(bucket.reset_time) + "_",
+          "**" +
+            label +
+            "** · " +
+            percent +
+            "%  " +
+            quotaBar(percent) +
+            "  _" +
+            humanReset(bucket.reset_time) +
+            "_",
           "",
         );
       }
@@ -553,23 +673,41 @@ function AddAccountForm({ onSaved }: { onSaved: () => void }) {
       navigationTitle="Add Current Account"
       actions={
         <ActionPanel>
-          <Action.SubmitForm title="Add Account" icon={Icon.Check} onSubmit={submit} />
+          <Action.SubmitForm
+            title="Add Account"
+            icon={Icon.Check}
+            onSubmit={submit}
+          />
         </ActionPanel>
       }
     >
-      <Form.TextField id="alias" title="Alias" placeholder="personal (optional)" value={alias} onChange={setAlias} />
+      <Form.TextField
+        id="alias"
+        title="Alias"
+        placeholder="personal (optional)"
+        value={alias}
+        onChange={setAlias}
+      />
       {error ? <Form.Description text={"Could not add: " + error} /> : null}
       <Form.Description text="Saves whatever account Antigravity is currently signed in with. To use another Google account, sign in first, then add it here." />
     </Form>
   );
 }
 
-export function SignInForm({ onLaunched, resume = false }: { onLaunched: () => void; resume?: boolean }) {
+export function SignInForm({
+  onLaunched,
+  resume = false,
+}: {
+  onLaunched: () => void;
+  resume?: boolean;
+}) {
   const { pop } = useNavigation();
   const [alias, setAlias] = useState(() => readLoginAlias() ?? "work");
   // Step 2 opens immediately: the Google page is fetched in the background and
   // the form doubles as the loading surface while that happens.
-  const [phase, setPhase] = useState<"alias" | "code" | "waiting" | "done" | "error">(resume ? "code" : "alias");
+  const [phase, setPhase] = useState<
+    "alias" | "code" | "waiting" | "done" | "error"
+  >(resume ? "code" : "alias");
   const [url, setUrl] = useState("");
   const [code, setCode] = useState("");
   const [message, setMessage] = useState("");
@@ -661,7 +799,10 @@ export function SignInForm({ onLaunched, resume = false }: { onLaunched: () => v
     setUrl("");
     setExpiresAt(undefined);
     setPhase("code");
-    const toast = await showToast({ style: Toast.Style.Animated, title: "Starting Google sign-in…" });
+    const toast = await showToast({
+      style: Toast.Style.Animated,
+      title: "Starting Google sign-in…",
+    });
     try {
       await startLoginHelper(alias);
       toast.style = Toast.Style.Success;
@@ -681,7 +822,9 @@ export function SignInForm({ onLaunched, resume = false }: { onLaunched: () => v
       const state = readLoginState();
       if (!state || state.status === "starting") {
         settled.current = true;
-        setMessage("The login helper did not respond. Check helper.log next to session.json.");
+        setMessage(
+          "The login helper did not respond. Check helper.log next to session.json.",
+        );
         setPhase("error");
       }
     }, 25000);
@@ -696,7 +839,9 @@ export function SignInForm({ onLaunched, resume = false }: { onLaunched: () => v
       return;
     }
     if (!trimmed.startsWith("4/")) {
-      setMessage('That does not look like an authorization code — it should start with "4/".');
+      setMessage(
+        'That does not look like an authorization code — it should start with "4/".',
+      );
       setPhase("error");
       return;
     }
@@ -712,9 +857,17 @@ export function SignInForm({ onLaunched, resume = false }: { onLaunched: () => v
         navigationTitle="Sign In Another Account"
         actions={
           <ActionPanel>
-            <Action.SubmitForm title="Submit Code" icon={Icon.Check} onSubmit={submitCode} />
+            <Action.SubmitForm
+              title="Submit Code"
+              icon={Icon.Check}
+              onSubmit={submitCode}
+            />
             <Action.CopyToClipboard title="Copy Sign-In Link" content={url} />
-            <Action title="Open Browser Again" icon={Icon.Globe} onAction={() => open(url)} />
+            <Action
+              title="Open Browser Again"
+              icon={Icon.Globe}
+              onAction={() => open(url)}
+            />
           </ActionPanel>
         }
       >
@@ -725,9 +878,17 @@ export function SignInForm({ onLaunched, resume = false }: { onLaunched: () => v
               : "1. Approve access in the browser with the other Google account."
           }
         />
-        {waitingForUrl ? null : <Form.Description text="2. The callback page shows a code. Paste it below." />}
+        {waitingForUrl ? null : (
+          <Form.Description text="2. The callback page shows a code. Paste it below." />
+        )}
         {expiresAt ? (
-          <Form.Description text={"Link expires in " + countdown() + ". After that, start over for a fresh link."} />
+          <Form.Description
+            text={
+              "Link expires in " +
+              countdown() +
+              ". After that, start over for a fresh link."
+            }
+          />
         ) : null}
         <Form.TextField
           id="code"
@@ -741,16 +902,27 @@ export function SignInForm({ onLaunched, resume = false }: { onLaunched: () => v
   }
 
   if (phase === "waiting") {
-    return <Detail isLoading markdown={"# Verifying the code…\n\nDo not close Raycast."} />;
+    return (
+      <Detail
+        isLoading
+        markdown={"# Verifying the code…\n\nDo not close Raycast."}
+      />
+    );
   }
 
   if (phase === "done") {
     return (
       <Detail
-        markdown={"# Account added\n\nThe new account is stored. Switch to it from the list."}
+        markdown={
+          "# Account added\n\nThe new account is stored. Switch to it from the list."
+        }
         actions={
           <ActionPanel>
-            <Action title="Back to Accounts" icon={Icon.ArrowLeft} onAction={pop} />
+            <Action
+              title="Back to Accounts"
+              icon={Icon.ArrowLeft}
+              onAction={pop}
+            />
           </ActionPanel>
         }
       />
@@ -795,7 +967,13 @@ export function SignInForm({ onLaunched, resume = false }: { onLaunched: () => v
         </ActionPanel>
       }
     >
-      <Form.TextField id="alias" title="Alias" placeholder="work" value={alias} onChange={setAlias} />
+      <Form.TextField
+        id="alias"
+        title="Alias"
+        placeholder="work"
+        value={alias}
+        onChange={setAlias}
+      />
       <Form.Description text="Raycast shows the Google link and asks for the authorization code; no terminal is needed." />
     </Form>
   );

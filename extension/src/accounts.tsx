@@ -202,13 +202,9 @@ async function loadUsage(): Promise<UsageResult> {
   const cached = readUsageCache();
   try {
     const fresh = await refreshUsage();
-    // A live entry without groups is less useful than the cached numbers.
-    const merged = fresh.map((entry) => {
-      if ((entry.groups ?? []).length > 0) return entry;
-      const previous = cached?.accounts.find((item) => item.id === entry.id);
-      return previous && (previous.groups ?? []).length > 0 ? previous : entry;
-    });
-    return { accounts: merged, at: Date.now() };
+    // Never substitute cached numbers for a failed account: stale quota must not
+    // be shown as if it had just been checked.
+    return { accounts: fresh, at: Date.now() };
   } catch {
     return { accounts: cached?.accounts ?? [], at: cached?.at, failed: true };
   }
@@ -306,10 +302,6 @@ export default function AntigravitySwitch() {
       searchBarPlaceholder="Search accounts…"
       navigationTitle="Antigravity Accounts"
     >
-      {listData?.failure ? (
-        <List.EmptyView icon={Icon.Warning} title="Could not read accounts" description={listData.failure} />
-      ) : null}
-
       <List.Section
         title="Accounts"
         subtitle={
@@ -317,7 +309,18 @@ export default function AntigravitySwitch() {
           (accounts.length > 0 ? accounts.length + " saved" + (updatedAt ? " · updated " + updatedAt : "") : undefined)
         }
       >
-        {accounts.length === 0 ? (
+        {listData?.failure ? (
+          <List.Item
+            icon={Icon.Warning}
+            title="Could not read accounts"
+            subtitle={listData.failure}
+            actions={
+              <ActionPanel>
+                <Action title="Retry" icon={Icon.ArrowClockwise} onAction={revalidate} />
+              </ActionPanel>
+            }
+          />
+        ) : accounts.length === 0 ? (
           <List.Item
             icon={Icon.AddPerson}
             title="No account stored yet"
@@ -569,11 +572,16 @@ export function SignInForm({ onLaunched, resume = false }: { onLaunched: () => v
   const [url, setUrl] = useState("");
   const [code, setCode] = useState("");
   const [message, setMessage] = useState("");
-  const [expiresAt, setExpiresAt] = useState<string | undefined>(() => readLoginState()?.expires_at);
+  const [expiresAt, setExpiresAt] = useState<string | undefined>(() =>
+    resume ? readLoginState()?.expires_at : undefined,
+  );
   const [now, setNow] = useState(() => Date.now());
   const finished = useRef(false);
   const settled = useRef(false);
   const opened = useRef(false);
+  // Fresh sign-ins must ignore the previous run's session file entirely.
+  const active = useRef(resume);
+  const startedAt = useRef(0);
 
   function applyState(state: LoginState) {
     if (settled.current) return;
@@ -602,12 +610,21 @@ export function SignInForm({ onLaunched, resume = false }: { onLaunched: () => v
   }
 
   useEffect(() => {
-    const initial = readLoginState();
-    if (initial) applyState(initial);
+    if (resume) {
+      const initial = readLoginState();
+      if (initial) applyState(initial);
+    }
     const timer = setInterval(() => {
-      const state = readLoginState();
-      if (state) applyState(state);
       setNow(Date.now());
+      if (!active.current) return;
+      const state = readLoginState();
+      if (!state) return;
+      // A stale file from an earlier attempt must not drive a fresh sign-in.
+      if (!resume && startedAt.current && state.updatedAt) {
+        const updated = Date.parse(state.updatedAt);
+        if (!Number.isNaN(updated) && updated < startedAt.current - 500) return;
+      }
+      applyState(state);
     }, 500);
     return () => clearInterval(timer);
   }, []);
@@ -637,7 +654,11 @@ export function SignInForm({ onLaunched, resume = false }: { onLaunched: () => v
     if (opened.current) return;
     opened.current = true;
     finished.current = false;
+    settled.current = false;
+    active.current = true;
+    startedAt.current = Date.now();
     setUrl("");
+    setExpiresAt(undefined);
     setPhase("code");
     const toast = await showToast({ style: Toast.Style.Animated, title: "Starting Google sign-in…" });
     try {
@@ -748,9 +769,12 @@ export function SignInForm({ onLaunched, resume = false }: { onLaunched: () => v
                 cancelLogin();
                 settled.current = false;
                 opened.current = false;
+                active.current = false;
+                startedAt.current = 0;
                 setUrl("");
                 setCode("");
                 setMessage("");
+                setExpiresAt(undefined);
                 setPhase("alias");
               }}
             />

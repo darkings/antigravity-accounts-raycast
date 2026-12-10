@@ -310,14 +310,8 @@ export async function refreshUsage(): Promise<AgyAccount[]> {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       const data = await listUsage();
-      const previous = readUsageCache();
-      // Per-account merge: a single failed refresh must not wipe the numbers we
-      // already showed for that account.
-      const accounts = (data.accounts ?? []).map((account) => {
-        if ((account.groups ?? []).length > 0) return account;
-        const cachedEntry = previous?.accounts.find((item) => item.id === account.id && (item.groups ?? []).length > 0);
-        return cachedEntry ?? account;
-      });
+      const accounts = data.accounts ?? [];
+      // A failed account keeps its error instead of silently reusing old numbers.
       if (accounts.some((account) => (account.groups ?? []).length > 0)) writeUsageCache(accounts);
       recordUsageDebug({
         at: new Date().toISOString(),
@@ -486,9 +480,7 @@ function prepareLoginHelper(): string | undefined {
     const directory = join(environment.supportPath, "agy-auth");
     mkdirSync(directory, { recursive: true });
     const target = join(directory, "login-helper.ps1");
-    if (!existsSync(target) || statSync(target).size !== statSync(source).size) {
-      copyFileSync(source, target);
-    }
+    copyFileSync(source, target);
     return target;
   } catch {
     return source;
@@ -499,36 +491,6 @@ function prepareLoginHelper(): string | undefined {
  * Runs the sign-in in a detached helper so closing the Raycast window does not
  * kill the OAuth process. State survives in supportPath and can be resumed.
  */
-/**
- * Older helpers (from builds without the pid guard) keep polling code.txt and
- * open their own Google page. Kill every leftover sign-in process first so only
- * one page and one PKCE session are ever alive.
- */
-async function killStaleLoginProcesses(): Promise<void> {
-  if (!isWindows) return;
-  const powershell = join(
-    process.env.SystemRoot ?? "C:\\Windows",
-    "System32",
-    "WindowsPowerShell",
-    "v1.0",
-    "powershell.exe",
-  );
-  const script = [
-    "Get-CimInstance Win32_Process | Where-Object {",
-    "  ($_.CommandLine -like '*login-helper.ps1*') -or",
-    "  ($_.Name -eq 'agy-auth.exe' -and $_.CommandLine -like '*login*')",
-    "} | ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop } catch { } }",
-  ].join(" ");
-  await new Promise<void>((resolve) => {
-    execFile(
-      powershell,
-      ["-NoProfile", "-NonInteractive", "-Command", script],
-      { windowsHide: true, timeout: 15000 },
-      () => resolve(),
-    );
-  });
-}
-
 function nodeRuntimeCandidates(): string[] {
   const home = homedir();
   const candidates: string[] = [];
@@ -573,9 +535,7 @@ function prepareNodeHelper(): string | undefined {
     const directory = join(environment.supportPath, "agy-auth");
     mkdirSync(directory, { recursive: true });
     const target = join(directory, "login-helper.js");
-    if (!existsSync(target) || statSync(target).size !== statSync(source).size) {
-      copyFileSync(source, target);
-    }
+    copyFileSync(source, target);
     return target;
   } catch {
     return source;
@@ -610,7 +570,6 @@ export async function startLoginHelper(alias: string): Promise<void> {
   await ensureAgyAuth(proxy);
   const binary = resolveAgyAuth();
   const agy = resolveAgyBinary();
-  await killStaleLoginProcesses();
 
   const node = resolveNodeRuntime();
   const nodeHelper = node ? prepareNodeHelper() : undefined;

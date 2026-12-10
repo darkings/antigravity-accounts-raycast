@@ -36,16 +36,6 @@ Sign-in runs through a small Node.js helper so the same flow works on macOS and 
 
 Credentials are managed by `agy-auth` under `%APPDATA%\agy-auth`, encrypted with AES-256-GCM. The extension never reads or transmits tokens itself; it only renders the JSON that `agy-auth` returns.
 
-## Development
-
-```bash
-cd extension
-npm install
-npm run dev
-```
-
-`npm run build` produces a minimal `dist/` used for publishing.
-
 ## Credits
 
 - [agy-auth](https://github.com/fikrilal/agy-auth) — account storage, switching, and quota lookup.

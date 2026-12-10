@@ -60,14 +60,12 @@
     }
   ],
   "scripts": {
-    "link-dev": "node scripts/link-dev.js",
-    "predev": "node scripts/link-dev.js",
-    "dev": "ray develop -t release",
-    "build": "ray build -e dist -o dist && node scripts/prune-dist.js",
+    "dev": "ray develop",
+    "build": "ray build -e dist -o dist",
     "lint": "ray lint",
     "fix-lint": "ray lint --fix",
     "typecheck": "tsc --noEmit",
-    "verify": "npm run typecheck && npm run lint && npm run build"
+    "publish": "npx @raycast/api@latest publish"
   },
   "dependencies": {
     "@raycast/api": "^1.104.20",
